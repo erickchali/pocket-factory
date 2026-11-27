@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+*.db
+
+# Node
+node_modules/
+dist/
+
+# The factory's runtime state (local to this machine)
+factory/ledger.jsonl
+.worktrees/
+
+# Secrets and personal settings
+.env
+.claude/settings.local.json

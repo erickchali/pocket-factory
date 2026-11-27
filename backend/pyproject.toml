@@ -1,0 +1,36 @@
+[project]
+name = "tasks-api"
+version = "0.1.0"
+description = "The sample app the factory works on: a small tasks API."
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.0",
+    "sqlmodel>=0.0.50",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.2",
+    "mypy>=2.4.1",
+    "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# E/F: errors, I: import order, B: likely bugs, UP: modern syntax, S: security (bandit)
+select = ["E", "F", "I", "B", "UP", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert is how pytest checks things
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+exclude = ['^\.venv/']
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,32 @@
+[project]
+name = "pocket-factory"
+version = "0.1.0"
+description = "Level 5: the factory's own web API and worker (factory/server.py, worker.py, llm.py)."
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.14.0",
+    "claude-agent-sdk>=0.2.189",
+    "fastapi>=0.165.0",
+    "uvicorn>=0.54.0",
+]
+
+[project.optional-dependencies]
+# Only needed once you send a reviewer to OpenAI (FACTORY_SECOND_OPINION).
+second-opinion = [
+    "openai>=3.60.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 110
+extend-exclude = ["backend", ".worktrees"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S603", "S607"]  # the worker runs git, openspec and npm on purpose, with argument lists
+
+[tool.mypy]
+strict = true
+files = ["factory"]

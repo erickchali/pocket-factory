@@ -1,0 +1,28 @@
+schema: spec-driven
+
+context: |
+  App: a personal tasks app.
+  Backend: Python 3.12+, FastAPI, SQLModel on SQLite. Tests: pytest.
+    Lint and format: ruff. Types: mypy (strict). Run everything with uv.
+    No migrations yet: the tables are created at startup. A change that alters
+    an existing table must say how existing rows are handled.
+  Frontend: TypeScript, React, Vite. Tests: vitest + Testing Library.
+    Lint: eslint. Types: tsc.
+  API contract: the frontend's API types are generated from the
+    backend's OpenAPI schema (npm run gen:api). Never hand-write them.
+  Off-limits: factory/, dashboard/ and .claude/ are the factory itself, not the app.
+  Done means: factory/check.sh prints PASS.
+
+rules:
+  proposal:
+    - Say what the user will see change, and what must stay the same
+  specs:
+    - Use SHALL for every requirement
+    - Every requirement has at least one scenario, including the error case
+  design:
+    - List every endpoint, table, migration and component touched
+      (the blast radius)
+  tasks:
+    - Group by layer (backend, API contract, frontend, verify)
+    - Every behavior task starts with a failing test
+    - The last task runs factory/check.sh and pastes its output
