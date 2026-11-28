@@ -4,7 +4,7 @@ Run it from the repo root:  uv run uvicorn factory.server:app --port 8100
 (no --reload: a reload would kill a build halfway through).
 
 The page never holds a key. This process does: the worker reads
-ANTHROPIC_API_KEY (and OPENAI_API_KEY, if you add a second opinion) from here.
+OPENROUTER_API_KEY from here, and every model call goes through OpenRouter.
 """
 
 import json
@@ -16,7 +16,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from factory import worker
+from factory import llm, worker
 
 app = FastAPI(title="Pocket Factory")
 
@@ -65,6 +65,16 @@ def approve(name: str, background: BackgroundTasks) -> dict[str, str]:
     return {"change": name, "status": "queued"}
 
 
+@app.get("/api/spend")
+def spend() -> dict[str, Any]:
+    """OpenRouter's own record of what this key has spent, and how much is left."""
+    needs_api_key()
+    try:
+        return llm.key_spend()
+    except Exception as err:
+        raise HTTPException(502, f"Couldn't ask OpenRouter: {err!r}") from err
+
+
 @app.get("/api/changes/{name}/ledger")
 def ledger(name: str) -> list[dict[str, Any]]:
     known(name)
@@ -96,9 +106,9 @@ def claim(name: str) -> None:
 
 
 def needs_api_key() -> None:
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not os.environ.get("OPENROUTER_API_KEY"):
         raise HTTPException(
             400,
-            "Set ANTHROPIC_API_KEY in the factory server's environment and restart it. "
-            "Level 5 runs on an API key, billed per token, not on your claude.ai login.",
+            "Set OPENROUTER_API_KEY in the factory server's environment and restart it. "
+            "Level 5 runs on an OpenRouter key, billed per token, not on your claude.ai login.",
         )

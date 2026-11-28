@@ -6,6 +6,8 @@ SDK (Claude Code's loop as a library), which loads this repo's CLAUDE.md,
 skills and .claude/settings.json, so the Stop hook still runs check.sh. Check
 runs factory/check.sh, Review sends each reviewer to llm.review(), and every
 step goes to the ledger and to the live event stream the dashboard watches.
+
+Every model call goes through OpenRouter, on the one key in OPENROUTER_API_KEY.
 """
 
 import asyncio
@@ -34,9 +36,10 @@ LEDGER = ROOT / "factory" / "ledger.jsonl"
 WORKTREES = ROOT / ".worktrees"
 NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MAX_ATTEMPTS = 3
-BUILD_MODEL = os.environ.get("FACTORY_BUILD_MODEL", "claude-opus-5-5")
-BUDGET_USD = float(os.environ.get("FACTORY_MAX_BUDGET_USD", "5"))  # cap per plan or build run
-FACTORY_FILES = ("factory", ".claude", "dashboard", "CLAUDE.md", "openspec/config.yaml")
+BUILD_MODEL = os.environ.get("FACTORY_BUILD_MODEL") or "anthropic/claude-opus-5.5"  # an OpenRouter model id
+# A soft cap per plan or build run, checked against Claude Code's own cost estimate.
+# The hard cap is the credit limit on your OpenRouter key.
+BUDGET_USD = float(os.environ.get("FACTORY_MAX_BUDGET_USD") or "5")
 SKIP_FULL_TEXT = ("uv.lock", "package-lock.json", "openapi.json", "schema.ts")
 MAX_FILE_CHARS = 40_000
 
@@ -190,11 +193,11 @@ async def build_change(name: str) -> None:
                 f"Use the openspec-apply-change skill to implement every task in '{name}'. {feedback}",
             )
 
-            # The builder may never change the referee. A deterministic check, not a promise.
-            _, touched = await sh(wt, "git", "diff", "--name-only", "main", "--", *FACTORY_FILES)
-            _, new = await sh(wt, "git", "ls-files", "--others", "--exclude-standard", "--", *FACTORY_FILES)
-            if touched.strip() or new.strip():
-                raise StageFailed(f"The builder changed the factory itself:\n{touched}{new}")
+            # The builder may never change the referee. A deterministic check, not a promise:
+            # YOUR checkout's factory/guard.sh, run against the worktree.
+            code, out = await sh(wt, str(ROOT / "factory" / "guard.sh"), str(wt))
+            if code != 0:
+                raise StageFailed(out)
 
             code, out = await sh(wt, "factory/check.sh")
             record(
@@ -255,7 +258,6 @@ async def review(name: str, wt: Path) -> list[Event]:
             name,
             f"review:{reviewer}",
             result=v["decision"],
-            provider=v["provider"],
             model=v["model"],
             tokens_in=v["tokens_in"],
             tokens_out=v["tokens_out"],
@@ -289,16 +291,37 @@ async def ship(name: str, wt: Path) -> None:
 # ---------- the two ways the worker gets things done ----------
 
 
+def through_openrouter() -> dict[str, str]:
+    """Environment that points Claude Code (inside the Agent SDK) at OpenRouter.
+
+    From OpenRouter's Claude Code guide. Claude Code adds /v1/messages to the base
+    URL itself, so it is /api, not /api/v1.
+    """
+    key = os.environ["OPENROUTER_API_KEY"]
+    return {
+        "ANTHROPIC_BASE_URL": "https://openrouter.ai/api",
+        "ANTHROPIC_AUTH_TOKEN": key,
+        "ANTHROPIC_API_KEY": "",  # must be empty, or Claude Code sends it instead
+        # Claude Code asks for models by role. Map each role to an OpenRouter id.
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": BUILD_MODEL,
+        "ANTHROPIC_DEFAULT_SONNET_MODEL": "anthropic/claude-sonnet-5.5",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL": "anthropic/claude-haiku-5.5",
+        # The builder has a shell and can read its environment: it gets the key
+        # once, in the variable Claude Code needs, and nowhere else.
+        "OPENROUTER_API_KEY": "",
+    }
+
+
 async def agent(name: str, stage: str, wt: Path, prompt: str) -> None:
     """One Claude Agent SDK run: the same loop as `claude -p`, as a library."""
     options = ClaudeAgentOptions(
         cwd=wt,
-        model=BUILD_MODEL,
+        model="opus",  # the role; through_openrouter() says which model plays it
         permission_mode="acceptEdits",
         setting_sources=["project"],  # CLAUDE.md, .claude/settings.json (+ Stop hook), skills
         skills="all",
         max_budget_usd=BUDGET_USD,
-        env={"OPENAI_API_KEY": ""},  # the builder has a shell: don't hand it keys it doesn't need
+        env=through_openrouter(),
     )
     result: ResultMessage | None = None
     async for message in query(prompt=prompt, options=options):
@@ -310,7 +333,16 @@ async def agent(name: str, stage: str, wt: Path, prompt: str) -> None:
             result = message
     if result is None:
         raise StageFailed(f"{stage}: the agent ended without a result")
-    record(name, stage, result=result.subtype, turns=result.num_turns, cost_usd=result.total_cost_usd)
+    # total_cost_usd is Claude Code's own estimate. OpenRouter's bill is the real number:
+    # the dashboard shows it, from llm.key_spend().
+    record(
+        name,
+        stage,
+        result=result.subtype,
+        turns=result.num_turns,
+        cost_usd=result.total_cost_usd,
+        estimate=True,
+    )
     if result.is_error:
         raise StageFailed(f"{stage}: {result.subtype}")
 

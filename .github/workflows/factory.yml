@@ -1,9 +1,9 @@
 # Ticket in, PR out. Label an issue "factory" and this runs the conveyor
 # (factory/new.sh, then factory/run.sh) on it, ending in a pull request.
 #
-# Nobody is logged in here, so it runs on an API key, billed per token:
-# add ANTHROPIC_API_KEY as a repository secret, from a Console workspace with
-# a spending limit. Never use a personal subscription token for this.
+# Nobody is logged in here, so it runs on an API key, billed per token. It
+# goes through OpenRouter: add OPENROUTER_API_KEY as a repository secret, from
+# a key with a credit limit. Never use a personal subscription token for this.
 #
 # Read before you turn it on:
 # - The issue text becomes a prompt for an agent with a shell. Only people
@@ -37,7 +37,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # The builder: Claude Code through OpenRouter (the same settings as factory/openrouter.sh).
+      ANTHROPIC_BASE_URL: https://openrouter.ai/api
+      ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
+      ANTHROPIC_API_KEY: ""
+      ANTHROPIC_DEFAULT_OPUS_MODEL: anthropic/claude-opus-5.5
+      ANTHROPIC_DEFAULT_SONNET_MODEL: anthropic/claude-sonnet-5.5
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: anthropic/claude-haiku-5.5
+      # Reviewers: one OpenRouter call each, from different model families.
+      # Defaults are in factory/llm.py. To change one without editing code, add a
+      # repository variable of the same name (Settings > Secrets and variables).
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      FACTORY_REVIEW_VIA: openrouter
+      FACTORY_SPEC_MODEL: ${{ vars.FACTORY_SPEC_MODEL }}
+      FACTORY_SECURITY_MODEL: ${{ vars.FACTORY_SECURITY_MODEL }}
+      FACTORY_QUALITY_MODEL: ${{ vars.FACTORY_QUALITY_MODEL }}
       GH_TOKEN: ${{ github.token }}
       FACTORY_APPROVE: auto
       CHANGE: issue-${{ github.event.issue.number }}

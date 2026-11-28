@@ -10,7 +10,8 @@ context: |
     Lint: eslint. Types: tsc.
   API contract: the frontend's API types are generated from the
     backend's OpenAPI schema (npm run gen:api). Never hand-write them.
-  Off-limits: factory/, dashboard/ and .claude/ are the factory itself, not the app.
+  Off-limits: factory/, dashboard/, .claude/, .agents/, .codex/, .github/, AGENTS.md
+    and CLAUDE.md are the factory itself, not the app.
   Done means: factory/check.sh prints PASS.
 
 rules:

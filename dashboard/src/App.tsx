@@ -1,5 +1,5 @@
 // The control room. Every request goes to the factory server (factory/server.py),
-// never to Claude or OpenAI directly: anything in a web page can be read by whoever opens it.
+// never to OpenRouter or a model directly: anything in a web page can be read by whoever opens it.
 import { useEffect, useState, type FormEvent } from 'react'
 
 type Change = {
@@ -11,6 +11,8 @@ type Change = {
   busy: boolean
 }
 
+type Spend = { usage: number | null; limit: number | null; limit_remaining: number | null }
+
 type Row = {
   ts: string
   stage: string
@@ -18,6 +20,7 @@ type Row = {
   result?: string
   note?: string
   cost_usd?: number | null
+  estimate?: boolean
   model?: string
   tokens_in?: number
   tokens_out?: number
@@ -29,10 +32,16 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { 'Content-Type': 'application/json', ...init?.headers },
   })
+  // The dev server's proxy answers 502/503/504 when nothing is listening behind it.
+  if ([502, 503, 504].includes(res.status)) throw new Error(SERVER_DOWN)
   const body = await res.json().catch(() => null)
   if (!res.ok) throw new Error(body?.detail ? JSON.stringify(body.detail) : `${path}: ${res.status}`)
   return body as T
 }
+
+const SERVER_DOWN =
+  "The factory server isn't answering on port 8100. Start it from the repo root: " +
+  'cp .env.example .env (once), then uv run --env-file .env uvicorn factory.server:app --port 8100'
 
 const usd = (n: number | null | undefined) => `$${(n ?? 0).toFixed(n && n < 0.1 ? 4 : 2)}`
 
@@ -40,9 +49,27 @@ export function App() {
   const [changes, setChanges] = useState<Change[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [spend, setSpend] = useState<Spend | null>(null)
+  const [offline, setOffline] = useState<string | null>(null)
+
+  // OpenRouter's own record of this key's spend: the real bill, not an estimate.
+  useEffect(() => {
+    const load = () => api<Spend>('/api/spend').then(setSpend, () => setSpend(null))
+    load()
+    const timer = setInterval(load, 30000)
+    return () => clearInterval(timer)
+  }, [])
 
   useEffect(() => {
-    const load = () => api<Change[]>('/api/changes').then(setChanges, (e: Error) => setError(e.message))
+    // Polled every 3 s, so this banner clears by itself once the server is back.
+    const load = () =>
+      api<Change[]>('/api/changes').then(
+        (c) => {
+          setChanges(c)
+          setOffline(null)
+        },
+        (e: Error) => setOffline(e.message),
+      )
     load()
     const timer = setInterval(load, 3000)
     return () => clearInterval(timer)
@@ -71,10 +98,22 @@ export function App() {
           ))}
         </ul>
         <p className="total">
-          Spent so far: <b>{usd(total)}</b>
+          In the ledger: <b>{usd(total)}</b>
+          {spend && (
+            <>
+              <br />
+              OpenRouter says this key spent <b>{usd(spend.usage)}</b>
+              {spend.limit_remaining != null && <> · {usd(spend.limit_remaining)} left</>}
+            </>
+          )}
         </p>
       </aside>
       <main>
+        {offline && (
+          <div role="alert" className="error">
+            {offline}
+          </div>
+        )}
         {error && (
           <div role="alert" className="error" onClick={() => setError(null)}>
             {error} <small>(click to dismiss)</small>
@@ -210,13 +249,16 @@ function ChangeView({ change, onError }: { change: Change; onError: (e: string) 
               </td>
               <td>{r.model ?? ''}</td>
               <td className="num">{r.tokens_in != null ? `${r.tokens_in} / ${r.tokens_out}` : ''}</td>
-              <td className="num">{usd(r.cost_usd)}</td>
+              <td className="num" title={r.estimate ? "Claude Code's estimate" : 'From OpenRouter'}>
+                {r.estimate ? '≈ ' : ''}
+                {usd(r.cost_usd)}
+              </td>
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={5}>This change</td>
+            <td colSpan={5}>This change (≈ marks Claude Code's own estimate for a build)</td>
             <td className="num">{usd(change.cost_usd)}</td>
           </tr>
         </tfoot>
