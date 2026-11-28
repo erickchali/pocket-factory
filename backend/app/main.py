@@ -5,10 +5,12 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, col, select
 
 from app.db import create_db, get_session
-from app.models import Task, TaskCreate, TaskRead, TaskUpdate
+from app.models import HealthRead, Task, TaskCreate, TaskRead, TaskUpdate
 
 
 @asynccontextmanager
@@ -19,6 +21,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Tasks API", lifespan=lifespan)
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+@app.get(
+    "/health",
+    response_model=HealthRead,
+    responses={503: {"model": HealthRead, "description": "Database unavailable"}},
+)
+def health(session: SessionDep) -> HealthRead | JSONResponse:
+    try:
+        session.exec(select(1))
+    except SQLAlchemyError:
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
+    return HealthRead(status="ok")
 
 
 @app.get("/tasks", response_model=list[TaskRead])
