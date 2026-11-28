@@ -1,5 +1,7 @@
 """The task table, plus the shapes the API accepts and returns."""
 
+from typing import Literal
+
 from sqlmodel import Field, SQLModel
 
 
@@ -21,3 +23,7 @@ class TaskRead(SQLModel):
     id: int
     title: str
     done: bool
+
+
+class HealthRead(SQLModel):
+    status: Literal["ok", "unavailable"]
